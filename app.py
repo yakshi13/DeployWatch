@@ -3,6 +3,9 @@ from flask import Flask, render_template, request, redirect, url_for
 import sqlite3
 import time
 import threading
+import os
+import smtplib
+from email.message import EmailMessage
 from datetime import datetime
 from urllib.parse import urlparse
 from contextlib import closing
@@ -11,10 +14,39 @@ import requests
 
 app = Flask(__name__)
 
-DATABASE = "deploywatch.db"
+DATABASE = os.environ.get("DEPLOYWATCH_DB", "deploywatch.db")
 CHECK_INTERVAL = 30
 monitor_started = False
 monitor_lock = threading.Lock()
+
+def send_email_alert(subject, body):
+    email_address = os.environ.get("DEPLOYWATCH_EMAIL")
+    app_password = os.environ.get("DEPLOYWATCH_APP_PASSWORD")
+
+    if not email_address or not app_password:
+        print("Email alert skipped: Gmail settings are missing.")
+        return False
+
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = email_address
+    message["To"] = email_address
+    message.set_content(body)
+
+    try:
+        with smtplib.SMTP("smtp.gmail.com", 587, timeout=15) as server:
+            server.starttls()
+            server.login(email_address, app_password)
+            server.send_message(message)
+
+        print("Email alert sent successfully.")
+        return True
+
+    except Exception as error:
+        print(f"Email alert failed: {error}")
+        return False
+
+
 
 
 def get_connection():
@@ -107,7 +139,28 @@ def get_monitored_urls():
         """).fetchall()
 
 
+   
 def monitor_loop():
+    previous_status = {}
+
+    # Restore each URL's most recent status from the database.
+    try:
+        with closing(get_connection()) as conn:
+            rows = conn.execute("""
+                SELECT c.url, c.status
+                FROM checks AS c
+                INNER JOIN (
+                    SELECT url, MAX(id) AS latest_id
+                    FROM checks
+                    GROUP BY url
+                ) AS latest ON c.id = latest.latest_id
+            """).fetchall()
+
+        previous_status = {url: status for url, status in rows}
+
+    except Exception:
+        app.logger.exception("Could not restore previous website statuses")
+
     while True:
         try:
             with closing(get_connection()) as conn:
@@ -118,7 +171,28 @@ def monitor_loop():
 
             for (url,) in urls:
                 status, code, response_time = check_application(url)
+                old_status = previous_status.get(url)
+
                 save_check(url, status, code, response_time)
+                previous_status[url] = status
+
+                if old_status is not None and old_status != status:
+                    if status == "DOWN":
+                        send_email_alert(
+                            "DeployWatch Alert: Website DOWN",
+                            f"Website: {url}\n"
+                            f"Status: DOWN\n"
+                            f"HTTP code: {code}\n"
+                            f"Response time: {response_time} ms"
+                        )
+                    elif status == "UP":
+                        send_email_alert(
+                            "DeployWatch Recovery: Website UP",
+                            f"Website: {url}\n"
+                            f"Status: UP\n"
+                            f"HTTP code: {code}\n"
+                            f"Response time: {response_time} ms"
+                        )
 
         except Exception as exc:
             app.logger.exception(

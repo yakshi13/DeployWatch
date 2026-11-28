@@ -18,21 +18,24 @@
             border-radius: 12px;
             margin-bottom: 22px;
             box-shadow: 0 2px 8px #00000010;
+            overflow-x: auto;
         }
         input {
             width: 65%;
             padding: 11px;
             border: 1px solid #ccd3df;
             border-radius: 6px;
+            box-sizing: border-box;
         }
         button {
-            padding: 11px 18px;
+            padding: 10px 14px;
             background: #2457d6;
             color: white;
             border: 0;
             border-radius: 6px;
             cursor: pointer;
         }
+        .secondary { background: #586579; }
         table {
             width: 100%;
             border-collapse: collapse;
@@ -47,24 +50,78 @@
         th { background: #edf2fa; }
         .up { color: green; font-weight: bold; }
         .down { color: #d12d38; font-weight: bold; }
+        .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        @media (max-width: 650px) {
+            body { margin: 12px; }
+            input { width: 100%; margin-bottom: 10px; }
+        }
     </style>
 </head>
 <body>
     <h1>DeployWatch</h1>
     <p>Application Health and Deployment Monitoring</p>
+    <p>Automatic checks every {{ check_interval }} seconds.</p>
 
     <div class="card">
-        <h2>Check an Application</h2>
-        <form action="/check" method="post">
+        <h2>Add Website to Monitoring</h2>
+        <form action="/add" method="post">
             <input
                 type="url"
                 name="url"
                 placeholder="https://example.com"
                 required
             >
-            <button type="submit">Check Health</button>
+            <button type="submit">Add Website</button>
         </form>
-        <p>Tip: Try https://example.com or http://localhost:5000/health</p>
+        <p>Add any HTTP or HTTPS website. It will be saved for automatic checks.</p>
+    </div>
+
+    <div class="card">
+        <h2>Monitored Websites</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>Website</th>
+                    <th>Status</th>
+                    <th>HTTP Code</th>
+                    <th>Response Time (ms)</th>
+                    <th>Last Checked</th>
+                    <th>Monitoring</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in monitored_urls %}
+                <tr>
+                    <td>{{ item["url"] }}</td>
+                    <td class="{{ (item['status'] or 'unknown')|lower }}">
+                        {{ item["status"] or "NOT CHECKED" }}
+                    </td>
+                    <td>{{ item["http_code"] or "N/A" }}</td>
+                    <td>{{ item["response_time"] if item["response_time"] is not none else "N/A" }}</td>
+                    <td>{{ item["checked_at"] or "Not checked yet" }}</td>
+                    <td>{{ "Enabled" if item["enabled"] else "Paused" }}</td>
+                    <td>
+                        <div class="actions">
+                            <form action="/check" method="post">
+                                <input type="hidden" name="url" value="{{ item['url'] }}">
+                                <button type="submit">Check Now</button>
+                            </form>
+                            <form action="/monitor/{{ item['id'] }}/toggle" method="post">
+                                <button class="secondary" type="submit">
+                                    {{ "Pause" if item["enabled"] else "Resume" }}
+                                </button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="7">No websites registered yet. Add a website above.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
     </div>
 
     <div class="card">
@@ -83,17 +140,13 @@
                 {% for item in history %}
                 <tr>
                     <td>{{ item["url"] }}</td>
-                    <td class="{{ item['status']|lower }}">
-                        {{ item["status"] }}
-                    </td>
+                    <td class="{{ item['status']|lower }}">{{ item["status"] }}</td>
                     <td>{{ item["http_code"] or "N/A" }}</td>
                     <td>{{ item["response_time"] }}</td>
                     <td>{{ item["checked_at"] }}</td>
                 </tr>
                 {% else %}
-                <tr>
-                    <td colspan="5">No checks yet. Submit a URL above.</td>
-                </tr>
+                <tr><td colspan="5">No checks recorded yet.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
