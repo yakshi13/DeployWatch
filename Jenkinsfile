@@ -9,12 +9,15 @@ pipeline {
             }
         }
 
-        stage('Setup Python') {
-            steps {
-                bat 'py --version'
-                bat 'py -m venv venv'
-            }
-        }
+       
+stage('Setup Python') {
+    steps {
+        bat '''
+        "C:/Users/yaksh/AppData/Local/Programs/Python/Python314/python.exe" --version
+        "C:/Users/yaksh/AppData/Local/Programs/Python/Python314/python.exe" -m venv venv
+        '''
+    }
+}
 
         stage('Install Dependencies') {
             steps {
